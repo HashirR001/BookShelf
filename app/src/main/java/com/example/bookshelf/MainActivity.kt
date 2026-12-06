@@ -4,22 +4,37 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.example.bookshelf.navigation.LibraryRoute
+import com.example.bookshelf.navigation.SearchRoute
+import com.example.bookshelf.ui.screens.LibraryScreen
+import com.example.bookshelf.ui.screens.SearchScreen
 import com.example.bookshelf.ui.theme.BookShelfTheme
 import com.example.bookshelf.ui.viewmodel.BookViewModelFactory
 import com.example.bookshelf.ui.viewmodel.LibraryViewModel
-import com.example.bookshelf.ui.viewmodel.SearchUiState
 import com.example.bookshelf.ui.viewmodel.SearchViewModel
 
 class MainActivity : ComponentActivity() {
@@ -32,49 +47,73 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             BookShelfTheme {
-                val searchViewModel: SearchViewModel = viewModel(factory = factory)
-                val libraryViewModel: LibraryViewModel = viewModel(factory = factory)
-                TestScreen(searchViewModel, libraryViewModel)
+                BookShelfApp(factory)
             }
         }
     }
 }
 
-// Temporary test screen
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TestScreen(searchViewModel: SearchViewModel, libraryViewModel: LibraryViewModel) {
-    val state by searchViewModel.uiState.collectAsState()
-    val savedBooks by libraryViewModel.books.collectAsState()
+fun BookShelfApp(factory: BookViewModelFactory) {
+    val navController = rememberNavController()
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .systemBarsPadding()
-            .padding(16.dp)
-    ) {
-        Button(onClick = {
-            searchViewModel.onQueryChange("harry potter")
-            searchViewModel.search()
-        }) {
-            Text("Test search")
-        }
+    val searchViewModel: SearchViewModel = viewModel(factory = factory)
+    val libraryViewModel: LibraryViewModel = viewModel(factory = factory)
 
-        Text("Saved books in Room: ${savedBooks.size}")
+    // which tab is showing
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentDestination = navBackStackEntry?.destination
+    val onLibraryTab = currentDestination?.hasRoute<LibraryRoute>() == true
 
-        when (val s = state) {
-            is SearchUiState.Idle -> Text("Idle")
-            is SearchUiState.Loading -> Text("Loading...")
-            is SearchUiState.Error -> Text("Error: ${s.message}")
-            is SearchUiState.Success -> {
-                Text("Found ${s.books.size} books")
-                val first = s.books.firstOrNull()
-                if (first != null) {
-                    Text("First: ${first.title} by ${first.author}")
-                    Button(onClick = { searchViewModel.addToLibrary(first) }) {
-                        Text("Save first book")
-                    }
-                }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(if (onLibraryTab) "My Library" else "Search Books") },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            )
+        },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = !onLibraryTab,
+                    onClick = { navController.navigateToTab(SearchRoute) },
+                    icon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    label = { Text("Search") }
+                )
+                NavigationBarItem(
+                    selected = onLibraryTab,
+                    onClick = { navController.navigateToTab(LibraryRoute) },
+                    icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) },
+                    label = { Text("My Library") }
+                )
             }
         }
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = SearchRoute,
+            modifier = Modifier.padding(innerPadding)
+        ) {
+            composable<SearchRoute> {
+                SearchScreen(viewModel = searchViewModel)
+            }
+            composable<LibraryRoute> {
+                LibraryScreen(viewModel = libraryViewModel)
+            }
+        }
+    }
+}
+
+private fun NavHostController.navigateToTab(route: Any) {
+    navigate(route) {
+        popUpTo(graph.findStartDestination().id) {
+            saveState = true
+        }
+        launchSingleTop = true
+        restoreState = true
     }
 }
